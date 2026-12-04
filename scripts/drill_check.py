@@ -514,6 +514,183 @@ def run() -> int:
     rep.check("全局不变量（记账恒等式 / 终态无预留 / 时间线完整）", invariant_ok, "; ".join(detail))
 
     # ------------------------------------------------------------------
+    rep.section("11. 撤回与恢复：缩容单发错 + 丢回执（含两种核查结果与内存争用）")
+    # 新场景：容量 2048，web=512 worker=768 cache=512，初始 free=256
+    n = setup(2048, [
+        {"name": "web", "memory_mib": 512},
+        {"name": "worker", "memory_mib": 768},
+        {"name": "cache", "memory_mib": 512},
+    ], name="withdraw-node")
+    rep.check("撤回场景初始化：已生效 1792 / 可分配 256",
+              n.get("allocated_mib") == 1792 and n.get("allocatable_mib") == 256, str(n))
+
+    # 11a. 守卫：未知单 / pending 单 / 扩容单 撤回被拒
+    r = call("POST", "/api/orders/ORD-9999/withdrawals", {"reserve_memory": False})
+    expect_error(r, 404, "ORDER_NOT_FOUND")
+    pnd = create("web", 400, 3)
+    rep.check("受理一笔 pending 扩容单用于守卫", pnd[0] == 201, str(pnd[1].get("code")))
+    expect_error(call("POST", f"/api/orders/{pnd[1]['id']}/withdrawals", {}),
+                 409, "WITHDRAWAL_ORDER_NOT_DISPATCHED")
+
+    # 11b. 核查结果一：节点没缩容（lost_failed）-> 撤回 closed，不恢复
+    code, s1 = create("worker", 512, 4)  # 768 -> 512 缩容
+    s1_id = oid_of(s1)
+    rep.check("S1 缩容受理 201（down 无预留）", code == 201 and s1["reserved_mib"] == 0)
+    code, adv = advance(2, [{"order_id": s1_id, "mode": "lost_failed"}])
+    rep.check("R1 下发 S1 丢回执（节点实际未应用）", code == 200
+              and adv["dispatched_orders"][0]["status"] == "dispatched")
+    r = call("POST", f"/api/orders/{s1_id}/withdrawals", {"reserve_memory": True})
+    rep.check("S1 首次撤回 201 reused=false", r.status_code == 201
+              and r.json()["reused"] is False, r.text[:200])
+    wdr_s1 = r.json()["withdrawal"]["id"]
+    r2 = call("POST", f"/api/orders/{s1_id}/withdrawals", {})
+    rep.check("S1 重复撤回沿用同一笔（reused=true，同 ID）",
+              r2.status_code == 201 and r2.json()["reused"] is True
+              and r2.json()["withdrawal"]["id"] == wdr_s1)
+    code, v = verify(s1_id)
+    rep.check("核查 S1 -> confirmed_not_scaled，原单 failed、撤回 closed",
+              code == 200 and v["check"]["result"] == "confirmed_not_scaled"
+              and v["order"]["status"] == "failed"
+              and v["withdrawal"]["status"] == "closed", str(v.get("check")))
+    n = node()
+    rep.check("未缩容：worker 仍 768、无预留、waiting 清单为空",
+              {p["name"]: p["current_mib"] for p in n["pods"]}["worker"] == 768
+              and n["reserved_mib"] == 0 and n["waiting_recoveries"] == [], str(n))
+    expect_error(call("POST", f"/api/withdrawals/{wdr_s1}/recovery"),
+                 409, "WITHDRAWAL_ALREADY_FINALIZED")
+    # closed 后该 Pod 可接普通单
+    code, _ = create("worker", 700, 5)
+    rep.check("撤回 closed 后 worker 可接普通调额单", code == 201, str(code))
+
+    # 11c. 核查结果二：节点确实缩容（lost），核查时预留 -> waiting -> 恢复成功
+    # 守卫用的 web pending 扩容单 deadline=3，空推进越过 deadline 让其过期释放 Pod
+    expired = []
+    for _ in range(4):
+        code, adv = advance(0, [])
+        expired = adv["expired_orders"]
+        if any(o["id"] == pnd[1]["id"] for o in expired):
+            break
+    rep.check("空推进使守卫 pending 单过期（释放 web）",
+              any(o["id"] == pnd[1]["id"] for o in expired))
+    code, s2 = create("web", 256, 9)  # 512 -> 256，恢复需求 256
+    s2_id = oid_of(s2)
+    code, adv = advance(2, [{"order_id": s2_id, "mode": "lost"}])
+    rep.check("下发 S2 丢回执（节点实际已缩容）", code == 200)
+    wdr_s2 = call("POST", f"/api/orders/{s2_id}/withdrawals",
+                  {"reserve_memory": True}).json()["withdrawal"]["id"]
+    # 撤回未完成：同 Pod 普通单 POD_BUSY
+    code, busy = create("web", 300, 5)
+    rep.check("撤回期间 web 普通单 -> 409 POD_BUSY",
+              code == 409 and busy.get("code") == "POD_BUSY", str(busy.get("code")))
+    code, v = verify(s2_id)
+    rep.check("核查 S2 -> confirmed_scaled_reserved，撤回 waiting、预留 256",
+              code == 200 and v["check"]["result"] == "confirmed_scaled_reserved"
+              and v["withdrawal"]["status"] == "waiting"
+              and v["withdrawal"]["reserved_mib"] == 256, str(v.get("check")))
+    n = node()
+    rep.check("S2 缩容认定：web=256，预留 256（撤回单持有），可分配 256",
+              {p["name"]: p["current_mib"] for p in n["pods"]}["web"] == 256
+              and n["reserved_mib"] == 256 and n["allocatable_mib"] == 256, str(n))
+    sub = call("POST", f"/api/withdrawals/{wdr_s2}/recovery").json()
+    rec1 = sub["recovery_order"]
+    rep.check("恢复单 kind=recovery、目标 512、预留 256、关联撤回单",
+              rec1["kind"] == "recovery" and rec1["target_mib"] == 512
+              and rec1["reserved_mib"] == 256 and rec1["withdrawal_id"] == wdr_s2
+              and sub["withdrawal"]["reserved_mib"] == 0)
+    # 恢复单在途时重复提交被拒
+    expect_error(call("POST", f"/api/withdrawals/{wdr_s2}/recovery"),
+                 409, "RECOVERY_ORDER_IN_FLIGHT")
+
+    # 11d. 其他 Pod 争用刚释放的内存：cache 按实际余量扩容（free 256 内）
+    # cache 当前 512，free=256：+192 到 704 在余量内可受理；+300 到 812 超出
+    code, over = create("cache", 812, 6)  # +300 > free 256
+    rep.check("cache 超额扩容 -> 409 INSUFFICIENT_MEMORY",
+              code == 409 and over.get("code") == "INSUFFICIENT_MEMORY", str(over.get("code")))
+    code, c1 = create("cache", 704, 6)  # +192，余量内
+    rep.check("web 撤回期间 cache +192 受理（按实际余量）", code == 201, str(c1.get("code")))
+    code, adv = advance(2, [{"order_id": rec1["id"], "mode": "failed"},
+                            {"order_id": c1["id"], "mode": "success"}])
+    rep.check("R3：恢复单失败回执 -> failed；cache 争用单成功",
+              code == 200
+              and adv["dispatched_orders"][0]["status"] == "failed"
+              and any(o["id"] == c1["id"] and o["status"] == "succeeded"
+                      for o in adv["dispatched_orders"]))
+    n = node()
+    rep.check("恢复失败：web 保持 256、预留释放、撤回 waiting、列入 waiting_recoveries",
+              {p["name"]: p["current_mib"] for p in n["pods"]}["web"] == 256
+              and any(w["withdrawal_id"] == wdr_s2 for w in n["waiting_recoveries"]),
+              str(n.get("waiting_recoveries")))
+
+    # 11e. 重试恢复：retry 产生新恢复单，丢回执后核查成功 -> completed
+    sub = call("POST", f"/api/withdrawals/{wdr_s2}/recovery/retry").json()
+    rec2 = sub["recovery_order"]
+    rep.check("重试产生新恢复单（ID 不同，recovery_attempts=2）",
+              rec2["id"] != rec1["id"] and sub["withdrawal"]["recovery_attempts"] == 2
+              and rec2["kind"] == "recovery", f"{rec1['id']} -> {rec2['id']}")
+    code, adv = advance(2, [{"order_id": rec2["id"], "mode": "lost"}])
+    rep.check("R4 恢复单重发丢回执，attempts=1，停在 dispatched",
+              code == 200 and adv["dispatched_orders"][0]["attempts"] == 1
+              and adv["dispatched_orders"][0]["status"] == "dispatched")
+    code, v = verify(rec2["id"])
+    rep.check("核查恢复单 -> confirmed_success，撤回 completed、web 恢复 512",
+              code == 200 and v["check"]["result"] == "confirmed_success"
+              and v["withdrawal"]["status"] == "completed"
+              and v["order"]["status"] == "succeeded", str(v.get("check")))
+    n = node()
+    rep.check("恢复完成总账：web=512，无预留，waiting 清空",
+              {p["name"]: p["current_mib"] for p in n["pods"]}["web"] == 512
+              and n["reserved_mib"] == 0 and n["waiting_recoveries"] == [], str(n))
+    expect_error(call("POST", f"/api/withdrawals/{wdr_s2}/recovery/retry"),
+                 409, "RECOVERY_NOT_RETRYABLE")
+
+    # 11f. 不预留路线 + 提交时内存不足 -> waiting，其他 Pod 释放后再试
+    # worker 当前 768，缩容到 512（恢复需求 256），丢回执
+    code, s3 = create("worker", 512, 12)
+    s3_id = oid_of(s3)
+    code, adv = advance(2, [{"order_id": s3_id, "mode": "lost"}])
+    wdr_s3 = call("POST", f"/api/orders/{s3_id}/withdrawals",
+                  {"reserve_memory": False}).json()["withdrawal"]["id"]
+    code, v = verify(s3_id)
+    rep.check("核查 S3（不预留）-> confirmed_scaled，waiting 且 reserved=0",
+              code == 200 and v["check"]["result"] == "confirmed_scaled"
+              and v["withdrawal"]["status"] == "waiting"
+              and v["withdrawal"]["reserved_mib"] == 0, str(v.get("check")))
+    # cache 扩容占满可分配，使恢复 256 无处可申请（cache 704 -> 768 先小扩，再占满）
+    cur_cache = next(p for p in node()["pods"] if p["name"] == "cache")["current_mib"]
+    free_now = node()["allocatable_mib"]
+    code, cko = create("cache", cur_cache + free_now, 13)
+    rep.check("cache 占满可分配，制造恢复内存不足", code == 201, str(cko.get("code")))
+    code, adv = advance(2, [{"order_id": cko["id"], "mode": "success"}])
+    rep.check("cache 扩容生效，可分配归零", code == 200
+              and adv["node"]["allocatable_mib"] == 0)
+    r = call("POST", f"/api/withdrawals/{wdr_s3}/recovery")
+    expect_error(r, 409, "INSUFFICIENT_MEMORY")
+    rep.check("内存不足时撤回单保持 waiting、worker 保留缩容后 512",
+              call("GET", f"/api/withdrawals/{wdr_s3}").json()["status"] == "waiting"
+              and {p["name"]: p["current_mib"] for p in node()["pods"]}["worker"] == 512)
+    # cache 缩回，释放内存后恢复单可提交并成功
+    bcode, back = create("cache", cur_cache, 14)
+    code, adv = advance(2, [{"order_id": back["id"], "mode": "success"}])
+    rep.check("cache 缩回释放内存", code == 200)
+    sub = call("POST", f"/api/withdrawals/{wdr_s3}/recovery").json()
+    rec3 = sub["recovery_order"]
+    code, adv = advance(2, [{"order_id": rec3["id"], "mode": "success"}])
+    rep.check("恢复单成功回执 -> succeeded，撤回 completed，worker 恢复 768",
+              code == 200 and adv["dispatched_orders"][0]["status"] == "succeeded"
+              and call("GET", f"/api/withdrawals/{wdr_s3}").json()["status"] == "completed"
+              and {p["name"]: p["current_mib"] for p in node()["pods"]}["worker"] == 768)
+
+    # 11g. 撤回/恢复相关 OpenAPI 路径齐全
+    paths = j(call("GET", "/openapi.json")).get("paths", {})
+    for p in ["/api/orders/{order_id}/withdrawals", "/api/withdrawals",
+              "/api/withdrawals/{withdrawal_id}",
+              "/api/withdrawals/{withdrawal_id}/recovery",
+              "/api/withdrawals/{withdrawal_id}/recovery/retry"]:
+        rep.check(f"OpenAPI 包含撤回/恢复路径 {p}", p in paths)
+    rep.check("GET /api/withdrawals 可过滤查询",
+              j(call("GET", "/api/withdrawals?status=completed"))["total"] == 2)
+
+    # ------------------------------------------------------------------
     rep.section("10. POST /api/setup 可随时重置为新演练")
     n = setup(1024, [{"name": "p1", "memory_mib": 256}, {"name": "p2", "memory_mib": 256}],
               name="reset-node")

@@ -3,7 +3,7 @@
 ========================================================================
 == 0. 健康检查与 /docs
 ========================================================================
-  PASS  GET /api/health 200 且 status=ok  | {'status': 'ok', 'service': 'k8s-pod-memory-resize-drill', 'round': 0, 'order_count': 0}
+  PASS  GET /api/health 200 且 status=ok  | {'status': 'ok', 'service': 'k8s-pod-memory-resize-drill', 'round': 6, 'order_count': 6}
   PASS  GET /docs 返回 Swagger 页面  | status=200
   PASS  OpenAPI 包含路径 /api/setup
   PASS  OpenAPI 包含路径 /api/orders
@@ -15,7 +15,7 @@
 ========================================================================
 == 1. 初始化演练场景：容量 4096 MiB，web/worker/cache 起始 1024/1024/512
 ========================================================================
-  PASS  POST /api/setup 200  | status=200 body={"node":{"node_name":"drill-node-a","capacity_mib":4096,"allocated_mib":2560,"reserved_mib":0,"allocatable_mib":1536,"round":0,"verify_limit":0,"verify_used":0,"verify_remaining":0,"pods":[{"name":"web","initial_mib":1024,"current_mib":1024,"active_order_id":null},{"name":"worker","initial_mib":1024
+  PASS  POST /api/setup 200  | status=200 body={"node":{"node_name":"drill-node-a","capacity_mib":4096,"allocated_mib":2560,"reserved_mib":0,"allocatable_mib":1536,"round":0,"verify_limit":0,"verify_used":0,"verify_remaining":0,"pods":[{"name":"web","initial_mib":1024,"current_mib":1024,"active_order_id":null,"active_withdrawal_id":null},{"name"
   PASS  初始记账：已生效 2560 / 预留 0 / 可分配 1536  | {'capacity_mib': 4096, 'allocated_mib': 2560, 'reserved_mib': 0, 'allocatable_mib': 1536, 'round': 0}
 
 ========================================================================
@@ -56,7 +56,7 @@
   PASS  C1 受理 201（+512 预留）  | 201
   PASS  C1 预留后：预留 512、可分配 768  | reserved=512 alloc=768
   PASS  R3：C1 停在 dispatched（结果未明），节点真实已应用但回执 dropped  | status=dispatched applied=True receipt=dropped
-  PASS  丢回执期间控制端账簿不变：cache 仍 512、预留仍 512、可分配 768  | node={'node_name': 'drill-node-a', 'capacity_mib': 4096, 'allocated_mib': 2816, 'reserved_mib': 512, 'allocatable_mib': 768, 'round': 3, 'verify_limit': 1, 'verify_used': 0, 'verify_remaining': 1, 'pods': [{'name': 'web', 'initial_mib': 1024, 'current_mib': 1536, 'active_order_id': None}, {'name': 'worker', 'initial_mib': 1024, 'current_mib': 768, 'active_order_id': None}, {'name': 'cache', 'initial_mib': 512, 'current_mib': 512, 'active_order_id': 'ORD-0003'}]}
+  PASS  丢回执期间控制端账簿不变：cache 仍 512、预留仍 512、可分配 768  | node={'node_name': 'drill-node-a', 'capacity_mib': 4096, 'allocated_mib': 2816, 'reserved_mib': 512, 'allocatable_mib': 768, 'round': 3, 'verify_limit': 1, 'verify_used': 0, 'verify_remaining': 1, 'pods': [{'name': 'web', 'initial_mib': 1024, 'current_mib': 1536, 'active_order_id': None, 'active_withdrawal_id': None}, {'name': 'worker', 'initial_mib': 1024, 'current_mib': 768, 'active_order_id': None, 'active_withdrawal_id': None}, {'name': 'cache', 'initial_mib': 512, 'current_mib': 512, 'active_order_id': 'ORD-0003', 'active_withdrawal_id': None}], 'waiting_recoveries': []}
   PASS  C1 时间线含 receipt_lost
 
 ========================================================================
@@ -137,13 +137,59 @@
   PASS  全局不变量（记账恒等式 / 终态无预留 / 时间线完整）
 
 ========================================================================
+== 11. 撤回与恢复：缩容单发错 + 丢回执（含两种核查结果与内存争用）
+========================================================================
+  PASS  POST /api/setup 200  | status=200 body={"node":{"node_name":"withdraw-node","capacity_mib":2048,"allocated_mib":1792,"reserved_mib":0,"allocatable_mib":256,"round":0,"verify_limit":0,"verify_used":0,"verify_remaining":0,"pods":[{"name":"web","initial_mib":512,"current_mib":512,"active_order_id":null,"active_withdrawal_id":null},{"name":"
+  PASS  撤回场景初始化：已生效 1792 / 可分配 256  | {'node_name': 'withdraw-node', 'capacity_mib': 2048, 'allocated_mib': 1792, 'reserved_mib': 0, 'allocatable_mib': 256, 'round': 0, 'verify_limit': 0, 'verify_used': 0, 'verify_remaining': 0, 'pods': [{'name': 'web', 'initial_mib': 512, 'current_mib': 512, 'active_order_id': None, 'active_withdrawal_id': None}, {'name': 'worker', 'initial_mib': 768, 'current_mib': 768, 'active_order_id': None, 'active_withdrawal_id': None}, {'name': 'cache', 'initial_mib': 512, 'current_mib': 512, 'active_order_id': None, 'active_withdrawal_id': None}], 'waiting_recoveries': []}
+  PASS  错误响应 404/ORDER_NOT_FOUND  | 实际 HTTP 404 body={'detail': '调整单 ORD-9999 不存在', 'code': 'ORDER_NOT_FOUND'}
+  PASS  受理一笔 pending 扩容单用于守卫  | None
+  PASS  错误响应 409/WITHDRAWAL_ORDER_NOT_DISPATCHED  | 实际 HTTP 409 body={'detail': '订单 ORD-0001 当前状态为 pending；只有已下发、结果未明（dispatched）的缩容单才能撤回', 'code': 'WITHDRAWAL_ORDER_NOT_DISPATCHED', 'details': {'order_id': 'ORD-0001', 'status': 'pending'}}
+  PASS  S1 缩容受理 201（down 无预留）
+  PASS  R1 下发 S1 丢回执（节点实际未应用）
+  PASS  S1 首次撤回 201 reused=false  | {"withdrawal":{"id":"WDR-0001","order_id":"ORD-0002","pod":"worker","status":"verifying","original_mib":768,"scaled_down_mib":512,"need_mib":256,"reserve_memory":true,"reserved_mib":0,"verify_count":0
+  PASS  S1 重复撤回沿用同一笔（reused=true，同 ID）
+  PASS  核查 S1 -> confirmed_not_scaled，原单 failed、撤回 closed  | {'round': 1, 'attempt': 1, 'verify_used_this_round': 1, 'verify_limit_this_round': 2, 'node_applied': False, 'result': 'confirmed_not_scaled'}
+  PASS  未缩容：worker 仍 768、无预留、waiting 清单为空  | {'node_name': 'withdraw-node', 'capacity_mib': 2048, 'allocated_mib': 1792, 'reserved_mib': 0, 'allocatable_mib': 256, 'round': 1, 'verify_limit': 2, 'verify_used': 1, 'verify_remaining': 1, 'pods': [{'name': 'web', 'initial_mib': 512, 'current_mib': 512, 'active_order_id': 'ORD-0001', 'active_withdrawal_id': None}, {'name': 'worker', 'initial_mib': 768, 'current_mib': 768, 'active_order_id': None, 'active_withdrawal_id': None}, {'name': 'cache', 'initial_mib': 512, 'current_mib': 512, 'active_order_id': None, 'active_withdrawal_id': None}], 'waiting_recoveries': []}
+  PASS  错误响应 409/WITHDRAWAL_ALREADY_FINALIZED  | 实际 HTTP 409 body={'detail': '撤回单 WDR-0001 已终态（closed），无需再提交恢复单', 'code': 'WITHDRAWAL_ALREADY_FINALIZED', 'details': {'withdrawal_id': 'WDR-0001', 'status': 'closed'}}
+  PASS  撤回 closed 后 worker 可接普通调额单  | 201
+  PASS  空推进使守卫 pending 单过期（释放 web）
+  PASS  下发 S2 丢回执（节点实际已缩容）
+  PASS  撤回期间 web 普通单 -> 409 POD_BUSY  | POD_BUSY
+  PASS  核查 S2 -> confirmed_scaled_reserved，撤回 waiting、预留 256  | {'round': 5, 'attempt': 1, 'verify_used_this_round': 1, 'verify_limit_this_round': 2, 'node_applied': True, 'result': 'confirmed_scaled_reserved'}
+  PASS  S2 缩容认定：web=256，预留 256（撤回单持有），可分配 256  | {'node_name': 'withdraw-node', 'capacity_mib': 2048, 'allocated_mib': 1536, 'reserved_mib': 256, 'allocatable_mib': 256, 'round': 5, 'verify_limit': 2, 'verify_used': 1, 'verify_remaining': 1, 'pods': [{'name': 'web', 'initial_mib': 512, 'current_mib': 256, 'active_order_id': None, 'active_withdrawal_id': 'WDR-0002'}, {'name': 'worker', 'initial_mib': 768, 'current_mib': 768, 'active_order_id': 'ORD-0003', 'active_withdrawal_id': None}, {'name': 'cache', 'initial_mib': 512, 'current_mib': 512, 'active_order_id': None, 'active_withdrawal_id': None}], 'waiting_recoveries': [{'withdrawal_id': 'WDR-0002', 'order_id': 'ORD-0004', 'pod': 'web', 'original_mib': 512, 'scaled_down_mib': 256, 'need_mib': 256, 'reserved_mib': 256, 'recovery_order_id': None, 'message': "Pod 'web' 已缩容至 256 MiB，恢复到 512 MiB 还需 256 MiB；已预留 256 MiB，等待节点腾出可分配内存后重试恢复单"}]}
+  PASS  恢复单 kind=recovery、目标 512、预留 256、关联撤回单
+  PASS  错误响应 409/RECOVERY_ORDER_IN_FLIGHT  | 实际 HTTP 409 body={'detail': '撤回单 WDR-0002 的恢复单 ORD-0005 仍在途（pending）；请在推进轮次的 events 中下发，若回执丢失则核查，确认失败后才能重新提交', 'code': 'RECOVERY_ORDER_IN_FLIGHT', 'details': {'recovery_order_id': 'ORD-0005', 'status': 'pending'}}
+  PASS  cache 超额扩容 -> 409 INSUFFICIENT_MEMORY  | INSUFFICIENT_MEMORY
+  PASS  web 撤回期间 cache +192 受理（按实际余量）  | None
+  PASS  R3：恢复单失败回执 -> failed；cache 争用单成功
+  PASS  恢复失败：web 保持 256、预留释放、撤回 waiting、列入 waiting_recoveries  | [{'withdrawal_id': 'WDR-0002', 'order_id': 'ORD-0004', 'pod': 'web', 'original_mib': 512, 'scaled_down_mib': 256, 'need_mib': 256, 'reserved_mib': 0, 'recovery_order_id': 'ORD-0005', 'message': "Pod 'web' 已缩容至 256 MiB，恢复到 512 MiB 还需 256 MiB；等待节点腾出可分配内存后重试恢复单"}]
+  PASS  重试产生新恢复单（ID 不同，recovery_attempts=2）  | ORD-0005 -> ORD-0007
+  PASS  R4 恢复单重发丢回执，attempts=1，停在 dispatched
+  PASS  核查恢复单 -> confirmed_success，撤回 completed、web 恢复 512  | {'round': 7, 'attempt': 1, 'verify_used_this_round': 1, 'verify_limit_this_round': 2, 'node_applied': True, 'result': 'confirmed_success'}
+  PASS  恢复完成总账：web=512，无预留，waiting 清空  | {'node_name': 'withdraw-node', 'capacity_mib': 2048, 'allocated_mib': 1984, 'reserved_mib': 0, 'allocatable_mib': 64, 'round': 7, 'verify_limit': 2, 'verify_used': 1, 'verify_remaining': 1, 'pods': [{'name': 'web', 'initial_mib': 512, 'current_mib': 512, 'active_order_id': None, 'active_withdrawal_id': None}, {'name': 'worker', 'initial_mib': 768, 'current_mib': 768, 'active_order_id': None, 'active_withdrawal_id': None}, {'name': 'cache', 'initial_mib': 512, 'current_mib': 704, 'active_order_id': None, 'active_withdrawal_id': None}], 'waiting_recoveries': []}
+  PASS  错误响应 409/RECOVERY_NOT_RETRYABLE  | 实际 HTTP 409 body={'detail': '撤回单 WDR-0002 当前状态 completed，只有 waiting （恢复失败/等待内存）的撤回单能重试恢复', 'code': 'RECOVERY_NOT_RETRYABLE', 'details': {'withdrawal_id': 'WDR-0002', 'status': 'completed'}}
+  PASS  核查 S3（不预留）-> confirmed_scaled，waiting 且 reserved=0  | {'round': 8, 'attempt': 1, 'verify_used_this_round': 1, 'verify_limit_this_round': 2, 'node_applied': True, 'result': 'confirmed_scaled'}
+  PASS  cache 占满可分配，制造恢复内存不足  | None
+  PASS  cache 扩容生效，可分配归零
+  PASS  错误响应 409/INSUFFICIENT_MEMORY  | 实际 HTTP 409 body={'detail': "恢复内存不足：'worker' 恢复到 768 MiB 需 256 MiB，当前可分配仅 0 MiB；已保留缩容后额度，撤回单 WDR-0003 显示 waiting，待内存腾出后可重试", 'code': 'INSUFFICIENT_MEMORY', 'details': {'withdrawal_id': 'WDR-0003', 'need_mib': 256, 'allocatable_mib': 0, 'capacity_mib': 2048, 'allocated_mib': 2048, 'reserved_mib': 0}}
+  PASS  内存不足时撤回单保持 waiting、worker 保留缩容后 512
+  PASS  cache 缩回释放内存
+  PASS  恢复单成功回执 -> succeeded，撤回 completed，worker 恢复 768
+  PASS  OpenAPI 包含撤回/恢复路径 /api/orders/{order_id}/withdrawals
+  PASS  OpenAPI 包含撤回/恢复路径 /api/withdrawals
+  PASS  OpenAPI 包含撤回/恢复路径 /api/withdrawals/{withdrawal_id}
+  PASS  OpenAPI 包含撤回/恢复路径 /api/withdrawals/{withdrawal_id}/recovery
+  PASS  OpenAPI 包含撤回/恢复路径 /api/withdrawals/{withdrawal_id}/recovery/retry
+  PASS  GET /api/withdrawals 可过滤查询
+
+========================================================================
 == 10. POST /api/setup 可随时重置为新演练
 ========================================================================
-  PASS  POST /api/setup 200  | status=200 body={"node":{"node_name":"reset-node","capacity_mib":1024,"allocated_mib":512,"reserved_mib":0,"allocatable_mib":512,"round":0,"verify_limit":0,"verify_used":0,"verify_remaining":0,"pods":[{"name":"p1","initial_mib":256,"current_mib":256,"active_order_id":null},{"name":"p2","initial_mib":256,"current_mi
+  PASS  POST /api/setup 200  | status=200 body={"node":{"node_name":"reset-node","capacity_mib":1024,"allocated_mib":512,"reserved_mib":0,"allocatable_mib":512,"round":0,"verify_limit":0,"verify_used":0,"verify_remaining":0,"pods":[{"name":"p1","initial_mib":256,"current_mib":256,"active_order_id":null,"active_withdrawal_id":null},{"name":"p2","
   PASS  重置后：新节点容量 1024、起始合计 512、可分配 512、轮次 0  | {'node_name': 'reset-node', 'capacity_mib': 1024, 'allocated_mib': 512, 'allocatable_mib': 512, 'round': 0}
   PASS  重置后订单清空
   PASS  health 订单计数归零  | {'status': 'ok', 'service': 'k8s-pod-memory-resize-drill', 'round': 0, 'order_count': 0}
 
 ========================================================================
-断言合计：84 通过 / 0 失败
+断言合计：126 通过 / 0 失败
 结果：全部通过 ✅

@@ -53,4 +53,41 @@ step "10. 查询节点可分配内存与全部订单状态"
 curl -sS "$BASE_URL/api/node" | pp
 curl -sS "$BASE_URL/api/orders" | pp
 
-printf '\n手工动线演示完成。Swagger 控制台：%s/docs\n' "$BASE_URL"
+step "11. 撤回场景：缩容单 ORD-0004（web 1024 -> 512）已下发但回执丢失"
+curl -sS -X POST "$BASE_URL/api/orders" -H "$CT" \
+  -d '{"pod":"web","target_mib":512,"deadline_round":6}' | pp
+curl -sS -X POST "$BASE_URL/api/rounds/advance" -H "$CT" \
+  -d '{"max_verifications":2,"events":[{"order_id":"ORD-0004","mode":"lost"}]}' | pp
+
+step "12. 按单号发起撤回（reserve_memory=true：核查确认缩容时当场预留恢复内存）"
+curl -sS -X POST "$BASE_URL/api/orders/ORD-0004/withdrawals" -H "$CT" \
+  -d '{"reserve_memory":true}' | pp
+
+step "13. 重复撤回：沿用同一笔撤回单（reused=true，不新建）"
+curl -sS -X POST "$BASE_URL/api/orders/ORD-0004/withdrawals" -H "$CT" -d '{}' | pp
+
+step "14. 主动核查原缩容单（照常占本轮配额）：确认已缩容 -> 撤回 waiting、预留 512"
+curl -sS -X POST "$BASE_URL/api/orders/ORD-0004/verify" | pp
+
+step "15. 撤回未完成，同 Pod 普通调额单被拒（POD_BUSY）；其他 Pod 仍可按余量调额"
+curl -sS -X POST "$BASE_URL/api/orders" -H "$CT" \
+  -d '{"pod":"web","target_mib":600,"deadline_round":7}' | pp
+
+step "16. 提交扩容恢复单（恢复到发单前 1024 MiB；预留由撤回单转交）"
+curl -sS -X POST "$BASE_URL/api/withdrawals/WDR-0001/recovery" | pp
+
+step "17. 推进轮次下发恢复单，注入 failed：恢复失败、预留释放、撤回回到 waiting 可重试"
+curl -sS -X POST "$BASE_URL/api/rounds/advance" -H "$CT" \
+  -d '{"max_verifications":2,"events":[{"order_id":"ORD-0005","mode":"failed"}]}' | pp
+curl -sS "$BASE_URL/api/node" | pp
+
+step "18. 重试恢复：生成新恢复单，再推进并注入 success，确认恢复才报 completed"
+curl -sS -X POST "$BASE_URL/api/withdrawals/WDR-0001/recovery/retry" | pp
+curl -sS -X POST "$BASE_URL/api/rounds/advance" -H "$CT" \
+  -d '{"max_verifications":2,"events":[{"order_id":"ORD-0006","mode":"success"}]}' | pp
+
+step "19. 查询撤回单与节点总账：web 已恢复到 1024，waiting 清空"
+curl -sS "$BASE_URL/api/withdrawals" | pp
+curl -sS "$BASE_URL/api/node" | pp
+
+printf '\n手工动线演示完成（含撤回与恢复）。Swagger 控制台：%s/docs\n' "$BASE_URL"

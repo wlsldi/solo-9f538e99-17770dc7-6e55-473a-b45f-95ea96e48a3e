@@ -22,6 +22,13 @@
 | 结果未明时其他额度足够的 Pod 仍可调整 | 在途预留/保守记账已反映在 `allocatable`；其他 Pod 可正常受理与推进（见试跑 4b 节） |
 | 未下发的过期单失效，已下发的继续核实 | 推进到 R 时清扫 `pending 且 deadline_round < R` → `expired`（撤预留）；`dispatched` 单不受截止轮次影响 |
 | 查询各笔状态和可分配内存 | `GET /api/orders`（可过滤）、`GET /api/orders/{id}`（含时间线）、`GET /api/node` |
+| **按单号撤回已下发、结果未明的缩容单** | `POST /api/orders/{id}/withdrawals`；仅 `dispatched` 缩容单可撤回，**查询与重复撤回沿用同一笔 WDR 记录（幂等）** |
+| **撤回核查沿用原接口、照常占本轮配额** | 撤回挂接后仍调 `POST /api/orders/{id}/verify`；确认没缩容 → 原单 `failed`、撤回 `closed` 结束；确认已缩容 → 原单 `succeeded`、撤回 `waiting` |
+| **恢复内存两种预留时机** | 建撤回单时 `reserve_memory=true` 则核查确认缩容当场预留；也可 `false`（默认）在提交恢复单时再申请 |
+| **恢复额度不足保留缩容后额度并等内存** | 不足时撤回单保持 `waiting`，`GET /api/node` 的 `waiting_recoveries` 显示“正在等内存”；余量腾出后可重试 |
+| **恢复单恢复到发单前额度** | `POST /api/withdrawals/{id}/recovery` 生成 `kind=recovery` 扩容单，目标=原单受理时额度 |
+| **撤回完成前同一 Pod 只接恢复单** | 该 Pod 普通调额单一律 `409 POD_BUSY`；其他 Pod 按实际余量正常调额、可争用刚释放的内存 |
+| **恢复单沿用原有下发/回执/核查，失败可重试** | 恢复单走同一 `advance`/`verify` 流程；确认恢复才 `completed`，失败回 `waiting`，`POST /api/withdrawals/{id}/recovery/retry` 重试 |
 | Docker Compose 启动 | `Dockerfile` + `docker-compose.yml`，含 healthcheck 与可选 `check` 试跑服务 |
 
 ## 快速开始（Docker Compose，推荐）
@@ -36,7 +43,7 @@ docker compose logs -f drill-api
 
 打开 <http://localhost:8000/docs> 即可操作。健康检查：<http://localhost:8000/api/health>。
 
-一键跑端到端试跑（84 项断言，含正常调额与丢回执核查）：
+一键跑端到端试跑（126 项断言，含正常调额、丢回执核查、撤回与扩容恢复）：
 
 ```bash
 docker compose --profile check up --build drill-check
@@ -99,6 +106,31 @@ python3 -m uvicorn app.main:app --host 0.0.0.0 --port 8000
 bash scripts/manual_walkthrough.sh http://127.0.0.1:8000
 ```
 
+## /docs 撤回与恢复动线（缩容单发错 + 丢回执）
+
+适用于“缩容单已下发、回执丢失、结果未明”的处置，全部在 Swagger “撤回与恢复”分组下：
+
+1. **发起撤回**：`POST /api/orders/{id}/withdrawals`，请求体
+   `{"reserve_memory": true|false}`。仅 `dispatched` 的缩容单可撤回；返回撤回单
+   `WDR-####`，状态 `verifying`。对同一原单再调用返回**同一笔记录**（`reused=true`）。
+   - `reserve_memory=true`：核查确认缩容时当场预留恢复内存；
+   - `false`（默认）：核查时不预留，提交恢复单时再申请。
+2. **核查原单**：仍调 `POST /api/orders/{id}/verify`（照常消耗本轮核查配额）：
+   - 节点**没缩容** → 原单 `failed`、撤回单 `closed`，流程结束、不产生恢复单；
+   - 节点**已缩容** → 原单 `succeeded`（额度下调、差额腾出）、撤回单 `waiting`。
+3. **观察等内存**：`GET /api/node` 的 `waiting_recoveries` 列出保留缩容后额度、
+   正在等内存的撤回单；恢复预留不足时提交恢复单返回 `409 INSUFFICIENT_MEMORY`。
+4. **提交恢复单**：`POST /api/withdrawals/{id}/recovery` 生成 `kind=recovery`
+   扩容单，目标 = 发单前额度；在途时重复提交返回 `409 RECOVERY_ORDER_IN_FLIGHT`。
+5. **下发/回执/核查**：恢复单与普通单完全复用 `POST /api/rounds/advance`
+   （`success/failed/lost/lost_failed`）与 `verify`；确认恢复成功撤回单才 `completed`。
+6. **失败重试**：恢复失败（失败回执或核查失败）后撤回单回 `waiting`，调
+   `POST /api/withdrawals/{id}/recovery/retry` 生成新恢复单重新走流程。
+7. **约束**：撤回完成（撤回单离开 active）前，同一 Pod 只接恢复单，普通调额单
+   `409 POD_BUSY`；其他 Pod 按实际余量正常调额，可争用刚腾出的内存。
+8. **查询**：`GET /api/withdrawals`（可按 `pod`/`status` 过滤）、
+   `GET /api/withdrawals/{id}` 看撤回单时间线。
+
 ## 状态机
 
 ```
@@ -119,16 +151,39 @@ POST /api/orders
 
 终态：`succeeded` / `failed` / `expired`。终态后该 Pod 可再下新单。
 
+### 撤回单状态机（缩容单丢回执后的处置）
+
+```
+POST /api/orders/{id}/withdrawals（仅 dispatched 缩容单；重复调用幂等）
+      │
+      ▼
+ verifying ── verify 核查原缩容单（占本轮配额）
+      ├─ 节点未缩容（confirmed_not_scaled）
+      │     └─ 原单 failed，撤回 closed（结束，不恢复；Pod 可接普通单）
+      └─ 节点已缩容（confirmed_scaled[_reserved/_waiting]）
+            └─ 原单 succeeded（腾额），撤回 waiting
+                  │  POST /api/withdrawals/{id}/recovery 提交恢复单
+                  │  （内存不足 -> 409，保持 waiting 等内存；可稍后重试）
+                  ▼
+            恢复单（kind=recovery）走 advance/verify 原有流程
+                  ├─ 确认恢复成功 ──► 撤回 completed（额度恢复到发单前）
+                  └─ 恢复失败/丢回执后核查失败 ──► 回 waiting
+                        └─ recovery/retry 重新发起，可反复重试
+```
+
+撤回单终态：`completed`（恢复成功）/ `closed`（未缩容、无需恢复）。
+`waiting` 期间该 Pod 只接恢复单；`verifying/waiting` 均为未完成态。
+
 ## 试跑与回归
 
 ```bash
-# 端到端场景（真实 HTTP，需先启动服务）—— 84 项断言
+# 端到端场景（真实 HTTP，需先启动服务）—— 126 项断言
 python3 scripts/drill_check.py --base-url http://127.0.0.1:8000
 
 # 进程内 TestClient 自检（无需启动服务）
 python3 scripts/drill_check.py --inproc
 
-# pytest 回归（15 个用例）
+# pytest 回归（26 个用例）
 python3 -m pip install -r requirements-dev.txt
 python3 -m pytest tests/ -q
 ```
@@ -145,9 +200,9 @@ python3 -m pytest tests/ -q
 │   ├── schemas.py     # Pydantic 契约（/docs 表单与响应模型）
 │   └── store.py       # 状态机、额度记账、模拟节点与故障注入
 ├── scripts/
-│   ├── drill_check.py         # 端到端 84 项断言试跑（HTTP 或 TestClient）
-│   └── manual_walkthrough.sh  # curl 手工动线（正常调额 + 丢回执核查）
-├── tests/test_api.py  # 15 个 pytest 回归用例
+│   ├── drill_check.py         # 端到端 126 项断言试跑（HTTP 或 TestClient，含撤回/恢复）
+│   └── manual_walkthrough.sh  # curl 手工动线（正常调额 + 丢回执核查 + 撤回恢复）
+├── tests/test_api.py  # 26 个 pytest 回归用例（含 11 个撤回/恢复用例）
 ├── reports/           # 本次交付的实测日志
 ├── Dockerfile
 ├── docker-compose.yml
@@ -161,3 +216,9 @@ python3 -m pytest tests/ -q
 - 单进程、内存状态、无鉴权、无持久化：面向单机演练，不用于生产。
 - 模拟节点的执行结果在下发时确定性记录，核查返回该“节点真值”；暂未模拟重复回执、
   回执延迟跨轮、核查本身失败等更复杂网络情形（见 DELIVERY.md 待补事项）。
+- 撤回仅针对**已下发、结果未明的缩容单**；扩容单、未下发单、恢复单本身不能撤回。
+- 记账恒等式在撤回/恢复全流程保持成立：缩容腾出量恒等于恢复需求量，因此
+  `reserve_memory=true` 且仅凭缩容自身腾额时核查预留必然成功；“等内存（waiting）”
+  出现在腾出的余量被其他 Pod 争用、提交恢复单时可分配不足的情形（试跑 11f 覆盖）。
+- 恢复单是特殊扩容单（`kind=recovery`），不参与普通截止轮次过期清扫，可用足够大的
+  哨兵 `deadline_round` 长期重试，直到确认恢复。

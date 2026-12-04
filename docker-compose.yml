@@ -4,7 +4,7 @@
 #   docker compose up --build
 # 然后浏览器打开 http://localhost:8000/docs
 #
-# 运行端到端试跑（正常调额 + 丢回执核查 + 失败回滚 + 过期等 84 项断言）：
+# 运行端到端试跑（正常调额 + 丢回执核查 + 失败回滚 + 过期 + 撤回恢复等 126 项断言）：
 #   docker compose --profile check up --build drill-check
 # 或：
 #   docker compose --profile check run --rm drill-check

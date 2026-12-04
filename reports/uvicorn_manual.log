@@ -1,22 +1,31 @@
-INFO:     Started server process [992]
+INFO:     Started server process [8779]
 INFO:     Waiting for application startup.
 INFO:     Application startup complete.
 INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
-INFO:     127.0.0.1:50068 - "GET /api/health HTTP/1.1" 200 OK
-INFO:     127.0.0.1:50078 - "GET /api/health HTTP/1.1" 200 OK
-INFO:     127.0.0.1:50090 - "GET /docs HTTP/1.1" 200 OK
-INFO:     127.0.0.1:50094 - "POST /api/setup HTTP/1.1" 200 OK
-INFO:     127.0.0.1:50098 - "POST /api/orders HTTP/1.1" 201 Created
-INFO:     127.0.0.1:50110 - "POST /api/rounds/advance HTTP/1.1" 200 OK
-INFO:     127.0.0.1:50114 - "POST /api/orders HTTP/1.1" 201 Created
-INFO:     127.0.0.1:50124 - "POST /api/rounds/advance HTTP/1.1" 200 OK
-INFO:     127.0.0.1:50132 - "POST /api/orders HTTP/1.1" 201 Created
-INFO:     127.0.0.1:50144 - "POST /api/rounds/advance HTTP/1.1" 200 OK
-INFO:     127.0.0.1:50148 - "GET /api/orders/ORD-0003 HTTP/1.1" 200 OK
-INFO:     127.0.0.1:50160 - "POST /api/orders/ORD-0003/verify HTTP/1.1" 200 OK
-INFO:     127.0.0.1:50162 - "GET /api/node HTTP/1.1" 200 OK
-INFO:     127.0.0.1:50176 - "GET /api/orders HTTP/1.1" 200 OK
-INFO:     Shutting down
-INFO:     Waiting for application shutdown.
-INFO:     Application shutdown complete.
-INFO:     Finished server process [992]
+INFO:     127.0.0.1:49386 - "GET /api/health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50872 - "GET /api/health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50882 - "GET /docs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50886 - "POST /api/setup HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50902 - "POST /api/orders HTTP/1.1" 201 Created
+INFO:     127.0.0.1:50906 - "POST /api/rounds/advance HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50912 - "POST /api/orders HTTP/1.1" 201 Created
+INFO:     127.0.0.1:50922 - "POST /api/rounds/advance HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50926 - "POST /api/orders HTTP/1.1" 201 Created
+INFO:     127.0.0.1:50942 - "POST /api/rounds/advance HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50950 - "GET /api/orders/ORD-0003 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50966 - "POST /api/orders/ORD-0003/verify HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50982 - "GET /api/node HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50992 - "GET /api/orders HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50996 - "POST /api/orders HTTP/1.1" 201 Created
+INFO:     127.0.0.1:51004 - "POST /api/rounds/advance HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51012 - "POST /api/orders/ORD-0004/withdrawals HTTP/1.1" 201 Created
+INFO:     127.0.0.1:51022 - "POST /api/orders/ORD-0004/withdrawals HTTP/1.1" 201 Created
+INFO:     127.0.0.1:51034 - "POST /api/orders/ORD-0004/verify HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51044 - "POST /api/orders HTTP/1.1" 409 Conflict
+INFO:     127.0.0.1:51048 - "POST /api/withdrawals/WDR-0001/recovery HTTP/1.1" 201 Created
+INFO:     127.0.0.1:51060 - "POST /api/rounds/advance HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51064 - "GET /api/node HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51070 - "POST /api/withdrawals/WDR-0001/recovery/retry HTTP/1.1" 201 Created
+INFO:     127.0.0.1:51086 - "POST /api/rounds/advance HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51092 - "GET /api/withdrawals HTTP/1.1" 200 OK
+INFO:     127.0.0.1:51102 - "GET /api/node HTTP/1.1" 200 OK
