@@ -1,0 +1,25 @@
+# 版本控制 / Python 缓存
+.git/
+.gitignore
+__pycache__/
+**/__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# 本地虚拟环境
+.venv/
+venv/
+
+# 运行产物与文档（镜像内不需要）
+reports/
+*.log
+DELIVERY.md
+README.md
+tests/
+
+# 编辑器/系统
+.vscode/
+.idea/
+.DS_Store

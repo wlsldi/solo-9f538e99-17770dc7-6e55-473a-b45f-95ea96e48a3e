@@ -1,0 +1,41 @@
+# 单节点 Pod 内存原地调额演练 —— Docker Compose 启动编排
+#
+# 启动演练服务：
+#   docker compose up --build
+# 然后浏览器打开 http://localhost:8000/docs
+#
+# 运行端到端试跑（正常调额 + 丢回执核查 + 失败回滚 + 过期等 84 项断言）：
+#   docker compose --profile check up --build drill-check
+# 或：
+#   docker compose --profile check run --rm drill-check
+
+services:
+  drill-api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: k8s-mem-resize-drill:1.0.0
+    container_name: k8s-mem-resize-drill
+    ports:
+      - "8000:8000"
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; r=urllib.request.urlopen('http://127.0.0.1:8000/api/health', timeout=3); raise SystemExit(0 if r.status == 200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      start_period: 5s
+      retries: 5
+    # 演练状态保存在进程内存中，无需数据卷；容器重建后回到内置默认场景，
+    # 值班员通过 POST /api/setup（/docs 中）重新设置节点容量与各 Pod 起始额度。
+
+  drill-check:
+    image: k8s-mem-resize-drill:1.0.0
+    build:
+      context: .
+      dockerfile: Dockerfile
+    profiles: ["check"]
+    depends_on:
+      drill-api:
+        condition: service_healthy
+    command: ["python", "scripts/drill_check.py", "--base-url", "http://drill-api:8000"]
+    restart: "no"

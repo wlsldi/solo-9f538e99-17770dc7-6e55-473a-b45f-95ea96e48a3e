@@ -1,0 +1,22 @@
+INFO:     Started server process [992]
+INFO:     Waiting for application startup.
+INFO:     Application startup complete.
+INFO:     Uvicorn running on http://127.0.0.1:8000 (Press CTRL+C to quit)
+INFO:     127.0.0.1:50068 - "GET /api/health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50078 - "GET /api/health HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50090 - "GET /docs HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50094 - "POST /api/setup HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50098 - "POST /api/orders HTTP/1.1" 201 Created
+INFO:     127.0.0.1:50110 - "POST /api/rounds/advance HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50114 - "POST /api/orders HTTP/1.1" 201 Created
+INFO:     127.0.0.1:50124 - "POST /api/rounds/advance HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50132 - "POST /api/orders HTTP/1.1" 201 Created
+INFO:     127.0.0.1:50144 - "POST /api/rounds/advance HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50148 - "GET /api/orders/ORD-0003 HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50160 - "POST /api/orders/ORD-0003/verify HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50162 - "GET /api/node HTTP/1.1" 200 OK
+INFO:     127.0.0.1:50176 - "GET /api/orders HTTP/1.1" 200 OK
+INFO:     Shutting down
+INFO:     Waiting for application shutdown.
+INFO:     Application shutdown complete.
+INFO:     Finished server process [992]

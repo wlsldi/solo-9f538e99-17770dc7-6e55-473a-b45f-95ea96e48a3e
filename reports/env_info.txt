@@ -1,0 +1,10 @@
+UTC 2026-12-04 08:30
+Python 3.11.2
+fastapi==0.165.1
+httpx==0.29.0
+pydantic==2.14.4
+pytest==9.2.0
+PyYAML==6.0.4
+starlette==1.10.0
+uvicorn==0.55.0
+Linux 7.0.0-44-generic

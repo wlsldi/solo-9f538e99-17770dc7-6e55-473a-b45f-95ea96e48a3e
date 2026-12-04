@@ -1,0 +1,6 @@
+# 运行时依赖（版本与交付实测环境一致，Python 3.11）
+fastapi==0.165.1
+pydantic==2.14.4
+uvicorn[standard]==0.55.0
+# scripts/drill_check.py 以 HTTP 模式试跑时需要（Compose 的 drill-check 服务共用本镜像）
+httpx==0.29.0

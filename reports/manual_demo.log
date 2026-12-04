@@ -1,0 +1,648 @@
+
+---------------- 0. 健康检查 ----------------
+{
+    "status": "ok",
+    "service": "k8s-pod-memory-resize-drill",
+    "round": 0,
+    "order_count": 0
+}
+
+---------------- 1. /docs 可访问性（HTTP 状态码） ----------------
+GET /docs -> 200
+
+---------------- 2. 设置节点容量 2048 MiB；web=512、worker=768（重置演练） ----------------
+{
+    "node": {
+        "node_name": "node-drill-01",
+        "capacity_mib": 2048,
+        "allocated_mib": 1280,
+        "reserved_mib": 0,
+        "allocatable_mib": 768,
+        "round": 0,
+        "verify_limit": 0,
+        "verify_used": 0,
+        "verify_remaining": 0,
+        "pods": [
+            {
+                "name": "web",
+                "initial_mib": 512,
+                "current_mib": 512,
+                "active_order_id": null
+            },
+            {
+                "name": "worker",
+                "initial_mib": 768,
+                "current_mib": 768,
+                "active_order_id": null
+            }
+        ]
+    },
+    "orders": []
+}
+
+---------------- 3. 正常扩容单 ORD-0001：web 512 -> 768，最晚第 3 轮下发（受理即预留 256） ----------------
+{
+    "id": "ORD-0001",
+    "pod": "web",
+    "direction": "up",
+    "current_at_create_mib": 512,
+    "target_mib": 768,
+    "delta_mib": 256,
+    "deadline_round": 3,
+    "created_round": 0,
+    "dispatch_round": null,
+    "finalized_round": null,
+    "status": "pending",
+    "mode": null,
+    "node_applied": null,
+    "receipt_state": null,
+    "reserved_mib": 256,
+    "verify_count": 0,
+    "timeline": [
+        {
+            "round": 0,
+            "kind": "created",
+            "message": "\u53d7\u7406\u6269\u5bb9\u5355\uff1aweb 512 -> 768 MiB \uff08\u5dee\u989d 256 MiB\uff09\uff0c\u6700\u665a\u7b2c 3 \u8f6e\u4e0b\u53d1"
+        },
+        {
+            "round": 0,
+            "kind": "reserved",
+            "message": "\u53d7\u7406\u5373\u9884\u7559\u6269\u5bb9\u5dee\u989d 256 MiB\uff08\u53ef\u5206\u914d\u5185\u5b58\u540c\u6b65\u6263\u51cf\uff1b\u786e\u8ba4\u6210\u529f\u540e\u6838\u9500\u4e3a\u5df2\u751f\u6548\uff0c\u786e\u8ba4\u5931\u8d25/\u8fc7\u671f\u5219\u64a4\u9500\uff09"
+        }
+    ]
+}
+
+---------------- 4. 推进到 R1，注入 success 回执 -> 控制端凭回执认定成功 ----------------
+{
+    "round": 1,
+    "verify_limit": 1,
+    "verify_used": 0,
+    "expired_orders": [],
+    "dispatched_orders": [
+        {
+            "id": "ORD-0001",
+            "pod": "web",
+            "direction": "up",
+            "current_at_create_mib": 512,
+            "target_mib": 768,
+            "delta_mib": 256,
+            "deadline_round": 3,
+            "created_round": 0,
+            "dispatch_round": 1,
+            "finalized_round": 1,
+            "status": "succeeded",
+            "mode": "success",
+            "node_applied": true,
+            "receipt_state": "delivered",
+            "reserved_mib": 0,
+            "verify_count": 0,
+            "timeline": [
+                {
+                    "round": 0,
+                    "kind": "created",
+                    "message": "\u53d7\u7406\u6269\u5bb9\u5355\uff1aweb 512 -> 768 MiB \uff08\u5dee\u989d 256 MiB\uff09\uff0c\u6700\u665a\u7b2c 3 \u8f6e\u4e0b\u53d1"
+                },
+                {
+                    "round": 0,
+                    "kind": "reserved",
+                    "message": "\u53d7\u7406\u5373\u9884\u7559\u6269\u5bb9\u5dee\u989d 256 MiB\uff08\u53ef\u5206\u914d\u5185\u5b58\u540c\u6b65\u6263\u51cf\uff1b\u786e\u8ba4\u6210\u529f\u540e\u6838\u9500\u4e3a\u5df2\u751f\u6548\uff0c\u786e\u8ba4\u5931\u8d25/\u8fc7\u671f\u5219\u64a4\u9500\uff09"
+                },
+                {
+                    "round": 1,
+                    "kind": "dispatched",
+                    "message": "\u7b2c 1 \u8f6e\u4e0b\u53d1\u81f3\u6a21\u62df\u8282\u70b9\uff1b\u6ce8\u5165\u60c5\u5f62\uff1a\u8282\u70b9\u8c03\u6574\u6210\u529f\uff0c\u6210\u529f\u56de\u6267\u6b63\u5e38\u9001\u8fbe"
+                },
+                {
+                    "round": 1,
+                    "kind": "confirmed_success",
+                    "message": "\u7ecf\u6210\u529f\u56de\u6267\u8ba4\u5b9a\u8c03\u6574\u751f\u6548\uff1aweb \u989d\u5ea6 512 -> 768 MiB"
+                },
+                {
+                    "round": 1,
+                    "kind": "reservation_settled",
+                    "message": "\u6269\u5bb9\u9884\u7559 256 MiB \u6838\u9500\uff08\u9884\u7559\u5dee\u989d\u8f6c\u4e3a\u5df2\u751f\u6548\u989d\u5ea6\uff0c\u53ef\u5206\u914d\u5185\u5b58\u603b\u989d\u4e0d\u53d8\uff09"
+                }
+            ]
+        }
+    ],
+    "node": {
+        "node_name": "node-drill-01",
+        "capacity_mib": 2048,
+        "allocated_mib": 1536,
+        "reserved_mib": 0,
+        "allocatable_mib": 512,
+        "round": 1,
+        "verify_limit": 1,
+        "verify_used": 0,
+        "verify_remaining": 1,
+        "pods": [
+            {
+                "name": "web",
+                "initial_mib": 512,
+                "current_mib": 768,
+                "active_order_id": null
+            },
+            {
+                "name": "worker",
+                "initial_mib": 768,
+                "current_mib": 768,
+                "active_order_id": null
+            }
+        ]
+    }
+}
+
+---------------- 5. 正常缩容单 ORD-0002：worker 768 -> 512，最晚第 4 轮（确认后才腾 256） ----------------
+{
+    "id": "ORD-0002",
+    "pod": "worker",
+    "direction": "down",
+    "current_at_create_mib": 768,
+    "target_mib": 512,
+    "delta_mib": -256,
+    "deadline_round": 4,
+    "created_round": 1,
+    "dispatch_round": null,
+    "finalized_round": null,
+    "status": "pending",
+    "mode": null,
+    "node_applied": null,
+    "receipt_state": null,
+    "reserved_mib": 0,
+    "verify_count": 0,
+    "timeline": [
+        {
+            "round": 1,
+            "kind": "created",
+            "message": "\u53d7\u7406\u7f29\u5bb9\u5355\uff1aworker 768 -> 512 MiB \uff08\u5dee\u989d 256 MiB\uff09\uff0c\u6700\u665a\u7b2c 4 \u8f6e\u4e0b\u53d1"
+        },
+        {
+            "round": 1,
+            "kind": "no_reservation",
+            "message": "\u7f29\u5bb9\u4e0d\u9884\u7559\u3001\u4e5f\u4e0d\u5728\u53d7\u7406\u65f6\u817e\u989d\uff1b\u987b\u7b49\u786e\u8ba4\u751f\u6548\u540e\u624d\u628a\u5f53\u524d\u989d\u5ea6\u4e0b\u8c03\u81f3\u76ee\u6807\u503c"
+        }
+    ]
+}
+
+---------------- 6. 推进到 R2，ORD-0002 success 回执 -> 缩容生效、额度腾出 ----------------
+{
+    "round": 2,
+    "verify_limit": 1,
+    "verify_used": 0,
+    "expired_orders": [],
+    "dispatched_orders": [
+        {
+            "id": "ORD-0002",
+            "pod": "worker",
+            "direction": "down",
+            "current_at_create_mib": 768,
+            "target_mib": 512,
+            "delta_mib": -256,
+            "deadline_round": 4,
+            "created_round": 1,
+            "dispatch_round": 2,
+            "finalized_round": 2,
+            "status": "succeeded",
+            "mode": "success",
+            "node_applied": true,
+            "receipt_state": "delivered",
+            "reserved_mib": 0,
+            "verify_count": 0,
+            "timeline": [
+                {
+                    "round": 1,
+                    "kind": "created",
+                    "message": "\u53d7\u7406\u7f29\u5bb9\u5355\uff1aworker 768 -> 512 MiB \uff08\u5dee\u989d 256 MiB\uff09\uff0c\u6700\u665a\u7b2c 4 \u8f6e\u4e0b\u53d1"
+                },
+                {
+                    "round": 1,
+                    "kind": "no_reservation",
+                    "message": "\u7f29\u5bb9\u4e0d\u9884\u7559\u3001\u4e5f\u4e0d\u5728\u53d7\u7406\u65f6\u817e\u989d\uff1b\u987b\u7b49\u786e\u8ba4\u751f\u6548\u540e\u624d\u628a\u5f53\u524d\u989d\u5ea6\u4e0b\u8c03\u81f3\u76ee\u6807\u503c"
+                },
+                {
+                    "round": 2,
+                    "kind": "dispatched",
+                    "message": "\u7b2c 2 \u8f6e\u4e0b\u53d1\u81f3\u6a21\u62df\u8282\u70b9\uff1b\u6ce8\u5165\u60c5\u5f62\uff1a\u8282\u70b9\u8c03\u6574\u6210\u529f\uff0c\u6210\u529f\u56de\u6267\u6b63\u5e38\u9001\u8fbe"
+                },
+                {
+                    "round": 2,
+                    "kind": "confirmed_success",
+                    "message": "\u7ecf\u6210\u529f\u56de\u6267\u8ba4\u5b9a\u8c03\u6574\u751f\u6548\uff1aworker \u989d\u5ea6 768 -> 512 MiB"
+                }
+            ]
+        }
+    ],
+    "node": {
+        "node_name": "node-drill-01",
+        "capacity_mib": 2048,
+        "allocated_mib": 1280,
+        "reserved_mib": 0,
+        "allocatable_mib": 768,
+        "round": 2,
+        "verify_limit": 1,
+        "verify_used": 0,
+        "verify_remaining": 1,
+        "pods": [
+            {
+                "name": "web",
+                "initial_mib": 512,
+                "current_mib": 768,
+                "active_order_id": null
+            },
+            {
+                "name": "worker",
+                "initial_mib": 768,
+                "current_mib": 512,
+                "active_order_id": null
+            }
+        ]
+    }
+}
+
+---------------- 7. 丢回执单 ORD-0003：web 768 -> 1024（+256 预留），R3 注入 lost（节点成功、回执丢失） ----------------
+{
+    "id": "ORD-0003",
+    "pod": "web",
+    "direction": "up",
+    "current_at_create_mib": 768,
+    "target_mib": 1024,
+    "delta_mib": 256,
+    "deadline_round": 5,
+    "created_round": 2,
+    "dispatch_round": null,
+    "finalized_round": null,
+    "status": "pending",
+    "mode": null,
+    "node_applied": null,
+    "receipt_state": null,
+    "reserved_mib": 256,
+    "verify_count": 0,
+    "timeline": [
+        {
+            "round": 2,
+            "kind": "created",
+            "message": "\u53d7\u7406\u6269\u5bb9\u5355\uff1aweb 768 -> 1024 MiB \uff08\u5dee\u989d 256 MiB\uff09\uff0c\u6700\u665a\u7b2c 5 \u8f6e\u4e0b\u53d1"
+        },
+        {
+            "round": 2,
+            "kind": "reserved",
+            "message": "\u53d7\u7406\u5373\u9884\u7559\u6269\u5bb9\u5dee\u989d 256 MiB\uff08\u53ef\u5206\u914d\u5185\u5b58\u540c\u6b65\u6263\u51cf\uff1b\u786e\u8ba4\u6210\u529f\u540e\u6838\u9500\u4e3a\u5df2\u751f\u6548\uff0c\u786e\u8ba4\u5931\u8d25/\u8fc7\u671f\u5219\u64a4\u9500\uff09"
+        }
+    ]
+}
+{
+    "round": 3,
+    "verify_limit": 1,
+    "verify_used": 0,
+    "expired_orders": [],
+    "dispatched_orders": [
+        {
+            "id": "ORD-0003",
+            "pod": "web",
+            "direction": "up",
+            "current_at_create_mib": 768,
+            "target_mib": 1024,
+            "delta_mib": 256,
+            "deadline_round": 5,
+            "created_round": 2,
+            "dispatch_round": 3,
+            "finalized_round": null,
+            "status": "dispatched",
+            "mode": "lost",
+            "node_applied": true,
+            "receipt_state": "dropped",
+            "reserved_mib": 256,
+            "verify_count": 0,
+            "timeline": [
+                {
+                    "round": 2,
+                    "kind": "created",
+                    "message": "\u53d7\u7406\u6269\u5bb9\u5355\uff1aweb 768 -> 1024 MiB \uff08\u5dee\u989d 256 MiB\uff09\uff0c\u6700\u665a\u7b2c 5 \u8f6e\u4e0b\u53d1"
+                },
+                {
+                    "round": 2,
+                    "kind": "reserved",
+                    "message": "\u53d7\u7406\u5373\u9884\u7559\u6269\u5bb9\u5dee\u989d 256 MiB\uff08\u53ef\u5206\u914d\u5185\u5b58\u540c\u6b65\u6263\u51cf\uff1b\u786e\u8ba4\u6210\u529f\u540e\u6838\u9500\u4e3a\u5df2\u751f\u6548\uff0c\u786e\u8ba4\u5931\u8d25/\u8fc7\u671f\u5219\u64a4\u9500\uff09"
+                },
+                {
+                    "round": 3,
+                    "kind": "dispatched",
+                    "message": "\u7b2c 3 \u8f6e\u4e0b\u53d1\u81f3\u6a21\u62df\u8282\u70b9\uff1b\u6ce8\u5165\u60c5\u5f62\uff1a\u8282\u70b9\u8c03\u6574\u5b9e\u9645\u6210\u529f\uff0c\u4f46\u56de\u6267\u5728\u9014\u4e2d\u4e22\u5931"
+                },
+                {
+                    "round": 3,
+                    "kind": "receipt_lost",
+                    "message": "\u56de\u6267\u4e22\u5931\uff0c\u63a7\u5236\u7aef\u65e0\u6cd5\u51ed\u56de\u6267\u8ba4\u5b9a\u7ed3\u679c\uff1b\u8ba2\u5355\u4fdd\u6301 dispatched\uff08\u7ed3\u679c\u672a\u660e\uff09\uff0c\u53ef\u5728\u672c\u8f6e\u6838\u67e5\u914d\u989d\u5185\u8c03\u7528 POST /api/orders/{id}/verify \u4e3b\u52a8\u6838\u67e5"
+                }
+            ]
+        }
+    ],
+    "node": {
+        "node_name": "node-drill-01",
+        "capacity_mib": 2048,
+        "allocated_mib": 1280,
+        "reserved_mib": 256,
+        "allocatable_mib": 512,
+        "round": 3,
+        "verify_limit": 1,
+        "verify_used": 0,
+        "verify_remaining": 1,
+        "pods": [
+            {
+                "name": "web",
+                "initial_mib": 512,
+                "current_mib": 768,
+                "active_order_id": "ORD-0003"
+            },
+            {
+                "name": "worker",
+                "initial_mib": 768,
+                "current_mib": 512,
+                "active_order_id": null
+            }
+        ]
+    }
+}
+
+---------------- 8. 查询 ORD-0003：状态 dispatched（结果未明，控制端不猜测） ----------------
+{
+    "id": "ORD-0003",
+    "pod": "web",
+    "direction": "up",
+    "current_at_create_mib": 768,
+    "target_mib": 1024,
+    "delta_mib": 256,
+    "deadline_round": 5,
+    "created_round": 2,
+    "dispatch_round": 3,
+    "finalized_round": null,
+    "status": "dispatched",
+    "mode": "lost",
+    "node_applied": true,
+    "receipt_state": "dropped",
+    "reserved_mib": 256,
+    "verify_count": 0,
+    "timeline": [
+        {
+            "round": 2,
+            "kind": "created",
+            "message": "\u53d7\u7406\u6269\u5bb9\u5355\uff1aweb 768 -> 1024 MiB \uff08\u5dee\u989d 256 MiB\uff09\uff0c\u6700\u665a\u7b2c 5 \u8f6e\u4e0b\u53d1"
+        },
+        {
+            "round": 2,
+            "kind": "reserved",
+            "message": "\u53d7\u7406\u5373\u9884\u7559\u6269\u5bb9\u5dee\u989d 256 MiB\uff08\u53ef\u5206\u914d\u5185\u5b58\u540c\u6b65\u6263\u51cf\uff1b\u786e\u8ba4\u6210\u529f\u540e\u6838\u9500\u4e3a\u5df2\u751f\u6548\uff0c\u786e\u8ba4\u5931\u8d25/\u8fc7\u671f\u5219\u64a4\u9500\uff09"
+        },
+        {
+            "round": 3,
+            "kind": "dispatched",
+            "message": "\u7b2c 3 \u8f6e\u4e0b\u53d1\u81f3\u6a21\u62df\u8282\u70b9\uff1b\u6ce8\u5165\u60c5\u5f62\uff1a\u8282\u70b9\u8c03\u6574\u5b9e\u9645\u6210\u529f\uff0c\u4f46\u56de\u6267\u5728\u9014\u4e2d\u4e22\u5931"
+        },
+        {
+            "round": 3,
+            "kind": "receipt_lost",
+            "message": "\u56de\u6267\u4e22\u5931\uff0c\u63a7\u5236\u7aef\u65e0\u6cd5\u51ed\u56de\u6267\u8ba4\u5b9a\u7ed3\u679c\uff1b\u8ba2\u5355\u4fdd\u6301 dispatched\uff08\u7ed3\u679c\u672a\u660e\uff09\uff0c\u53ef\u5728\u672c\u8f6e\u6838\u67e5\u914d\u989d\u5185\u8c03\u7528 POST /api/orders/{id}/verify \u4e3b\u52a8\u6838\u67e5"
+        }
+    ]
+}
+
+---------------- 9. 主动核查 ORD-0003（消耗本轮 1 次配额）-> 核查到节点已生效，认定成功 ----------------
+{
+    "order": {
+        "id": "ORD-0003",
+        "pod": "web",
+        "direction": "up",
+        "current_at_create_mib": 768,
+        "target_mib": 1024,
+        "delta_mib": 256,
+        "deadline_round": 5,
+        "created_round": 2,
+        "dispatch_round": 3,
+        "finalized_round": 3,
+        "status": "succeeded",
+        "mode": "lost",
+        "node_applied": true,
+        "receipt_state": "dropped",
+        "reserved_mib": 0,
+        "verify_count": 1,
+        "timeline": [
+            {
+                "round": 2,
+                "kind": "created",
+                "message": "\u53d7\u7406\u6269\u5bb9\u5355\uff1aweb 768 -> 1024 MiB \uff08\u5dee\u989d 256 MiB\uff09\uff0c\u6700\u665a\u7b2c 5 \u8f6e\u4e0b\u53d1"
+            },
+            {
+                "round": 2,
+                "kind": "reserved",
+                "message": "\u53d7\u7406\u5373\u9884\u7559\u6269\u5bb9\u5dee\u989d 256 MiB\uff08\u53ef\u5206\u914d\u5185\u5b58\u540c\u6b65\u6263\u51cf\uff1b\u786e\u8ba4\u6210\u529f\u540e\u6838\u9500\u4e3a\u5df2\u751f\u6548\uff0c\u786e\u8ba4\u5931\u8d25/\u8fc7\u671f\u5219\u64a4\u9500\uff09"
+            },
+            {
+                "round": 3,
+                "kind": "dispatched",
+                "message": "\u7b2c 3 \u8f6e\u4e0b\u53d1\u81f3\u6a21\u62df\u8282\u70b9\uff1b\u6ce8\u5165\u60c5\u5f62\uff1a\u8282\u70b9\u8c03\u6574\u5b9e\u9645\u6210\u529f\uff0c\u4f46\u56de\u6267\u5728\u9014\u4e2d\u4e22\u5931"
+            },
+            {
+                "round": 3,
+                "kind": "receipt_lost",
+                "message": "\u56de\u6267\u4e22\u5931\uff0c\u63a7\u5236\u7aef\u65e0\u6cd5\u51ed\u56de\u6267\u8ba4\u5b9a\u7ed3\u679c\uff1b\u8ba2\u5355\u4fdd\u6301 dispatched\uff08\u7ed3\u679c\u672a\u660e\uff09\uff0c\u53ef\u5728\u672c\u8f6e\u6838\u67e5\u914d\u989d\u5185\u8c03\u7528 POST /api/orders/{id}/verify \u4e3b\u52a8\u6838\u67e5"
+            },
+            {
+                "round": 3,
+                "kind": "verify",
+                "message": "\u7b2c 1 \u6b21\u4e3b\u52a8\u6838\u67e5\uff08\u672c\u8f6e\u914d\u989d 1/1\uff09\uff1a\u6a21\u62df\u8282\u70b9\u786e\u8ba4\u76ee\u6807\u989d\u5ea6\u5df2\u751f\u6548"
+            },
+            {
+                "round": 3,
+                "kind": "confirmed_success",
+                "message": "\u7ecf\u4e3b\u52a8\u6838\u67e5\u8ba4\u5b9a\u8c03\u6574\u751f\u6548\uff1aweb \u989d\u5ea6 768 -> 1024 MiB"
+            },
+            {
+                "round": 3,
+                "kind": "reservation_settled",
+                "message": "\u6269\u5bb9\u9884\u7559 256 MiB \u6838\u9500\uff08\u9884\u7559\u5dee\u989d\u8f6c\u4e3a\u5df2\u751f\u6548\u989d\u5ea6\uff0c\u53ef\u5206\u914d\u5185\u5b58\u603b\u989d\u4e0d\u53d8\uff09"
+            }
+        ]
+    },
+    "check": {
+        "round": 3,
+        "attempt": 1,
+        "verify_used_this_round": 1,
+        "verify_limit_this_round": 1,
+        "node_applied": true,
+        "result": "confirmed_success"
+    }
+}
+
+---------------- 10. 查询节点可分配内存与全部订单状态 ----------------
+{
+    "node_name": "node-drill-01",
+    "capacity_mib": 2048,
+    "allocated_mib": 1536,
+    "reserved_mib": 0,
+    "allocatable_mib": 512,
+    "round": 3,
+    "verify_limit": 1,
+    "verify_used": 1,
+    "verify_remaining": 0,
+    "pods": [
+        {
+            "name": "web",
+            "initial_mib": 512,
+            "current_mib": 1024,
+            "active_order_id": null
+        },
+        {
+            "name": "worker",
+            "initial_mib": 768,
+            "current_mib": 512,
+            "active_order_id": null
+        }
+    ]
+}
+{
+    "total": 3,
+    "items": [
+        {
+            "id": "ORD-0001",
+            "pod": "web",
+            "direction": "up",
+            "current_at_create_mib": 512,
+            "target_mib": 768,
+            "delta_mib": 256,
+            "deadline_round": 3,
+            "created_round": 0,
+            "dispatch_round": 1,
+            "finalized_round": 1,
+            "status": "succeeded",
+            "mode": "success",
+            "node_applied": true,
+            "receipt_state": "delivered",
+            "reserved_mib": 0,
+            "verify_count": 0,
+            "timeline": [
+                {
+                    "round": 0,
+                    "kind": "created",
+                    "message": "\u53d7\u7406\u6269\u5bb9\u5355\uff1aweb 512 -> 768 MiB \uff08\u5dee\u989d 256 MiB\uff09\uff0c\u6700\u665a\u7b2c 3 \u8f6e\u4e0b\u53d1"
+                },
+                {
+                    "round": 0,
+                    "kind": "reserved",
+                    "message": "\u53d7\u7406\u5373\u9884\u7559\u6269\u5bb9\u5dee\u989d 256 MiB\uff08\u53ef\u5206\u914d\u5185\u5b58\u540c\u6b65\u6263\u51cf\uff1b\u786e\u8ba4\u6210\u529f\u540e\u6838\u9500\u4e3a\u5df2\u751f\u6548\uff0c\u786e\u8ba4\u5931\u8d25/\u8fc7\u671f\u5219\u64a4\u9500\uff09"
+                },
+                {
+                    "round": 1,
+                    "kind": "dispatched",
+                    "message": "\u7b2c 1 \u8f6e\u4e0b\u53d1\u81f3\u6a21\u62df\u8282\u70b9\uff1b\u6ce8\u5165\u60c5\u5f62\uff1a\u8282\u70b9\u8c03\u6574\u6210\u529f\uff0c\u6210\u529f\u56de\u6267\u6b63\u5e38\u9001\u8fbe"
+                },
+                {
+                    "round": 1,
+                    "kind": "confirmed_success",
+                    "message": "\u7ecf\u6210\u529f\u56de\u6267\u8ba4\u5b9a\u8c03\u6574\u751f\u6548\uff1aweb \u989d\u5ea6 512 -> 768 MiB"
+                },
+                {
+                    "round": 1,
+                    "kind": "reservation_settled",
+                    "message": "\u6269\u5bb9\u9884\u7559 256 MiB \u6838\u9500\uff08\u9884\u7559\u5dee\u989d\u8f6c\u4e3a\u5df2\u751f\u6548\u989d\u5ea6\uff0c\u53ef\u5206\u914d\u5185\u5b58\u603b\u989d\u4e0d\u53d8\uff09"
+                }
+            ]
+        },
+        {
+            "id": "ORD-0002",
+            "pod": "worker",
+            "direction": "down",
+            "current_at_create_mib": 768,
+            "target_mib": 512,
+            "delta_mib": -256,
+            "deadline_round": 4,
+            "created_round": 1,
+            "dispatch_round": 2,
+            "finalized_round": 2,
+            "status": "succeeded",
+            "mode": "success",
+            "node_applied": true,
+            "receipt_state": "delivered",
+            "reserved_mib": 0,
+            "verify_count": 0,
+            "timeline": [
+                {
+                    "round": 1,
+                    "kind": "created",
+                    "message": "\u53d7\u7406\u7f29\u5bb9\u5355\uff1aworker 768 -> 512 MiB \uff08\u5dee\u989d 256 MiB\uff09\uff0c\u6700\u665a\u7b2c 4 \u8f6e\u4e0b\u53d1"
+                },
+                {
+                    "round": 1,
+                    "kind": "no_reservation",
+                    "message": "\u7f29\u5bb9\u4e0d\u9884\u7559\u3001\u4e5f\u4e0d\u5728\u53d7\u7406\u65f6\u817e\u989d\uff1b\u987b\u7b49\u786e\u8ba4\u751f\u6548\u540e\u624d\u628a\u5f53\u524d\u989d\u5ea6\u4e0b\u8c03\u81f3\u76ee\u6807\u503c"
+                },
+                {
+                    "round": 2,
+                    "kind": "dispatched",
+                    "message": "\u7b2c 2 \u8f6e\u4e0b\u53d1\u81f3\u6a21\u62df\u8282\u70b9\uff1b\u6ce8\u5165\u60c5\u5f62\uff1a\u8282\u70b9\u8c03\u6574\u6210\u529f\uff0c\u6210\u529f\u56de\u6267\u6b63\u5e38\u9001\u8fbe"
+                },
+                {
+                    "round": 2,
+                    "kind": "confirmed_success",
+                    "message": "\u7ecf\u6210\u529f\u56de\u6267\u8ba4\u5b9a\u8c03\u6574\u751f\u6548\uff1aworker \u989d\u5ea6 768 -> 512 MiB"
+                }
+            ]
+        },
+        {
+            "id": "ORD-0003",
+            "pod": "web",
+            "direction": "up",
+            "current_at_create_mib": 768,
+            "target_mib": 1024,
+            "delta_mib": 256,
+            "deadline_round": 5,
+            "created_round": 2,
+            "dispatch_round": 3,
+            "finalized_round": 3,
+            "status": "succeeded",
+            "mode": "lost",
+            "node_applied": true,
+            "receipt_state": "dropped",
+            "reserved_mib": 0,
+            "verify_count": 1,
+            "timeline": [
+                {
+                    "round": 2,
+                    "kind": "created",
+                    "message": "\u53d7\u7406\u6269\u5bb9\u5355\uff1aweb 768 -> 1024 MiB \uff08\u5dee\u989d 256 MiB\uff09\uff0c\u6700\u665a\u7b2c 5 \u8f6e\u4e0b\u53d1"
+                },
+                {
+                    "round": 2,
+                    "kind": "reserved",
+                    "message": "\u53d7\u7406\u5373\u9884\u7559\u6269\u5bb9\u5dee\u989d 256 MiB\uff08\u53ef\u5206\u914d\u5185\u5b58\u540c\u6b65\u6263\u51cf\uff1b\u786e\u8ba4\u6210\u529f\u540e\u6838\u9500\u4e3a\u5df2\u751f\u6548\uff0c\u786e\u8ba4\u5931\u8d25/\u8fc7\u671f\u5219\u64a4\u9500\uff09"
+                },
+                {
+                    "round": 3,
+                    "kind": "dispatched",
+                    "message": "\u7b2c 3 \u8f6e\u4e0b\u53d1\u81f3\u6a21\u62df\u8282\u70b9\uff1b\u6ce8\u5165\u60c5\u5f62\uff1a\u8282\u70b9\u8c03\u6574\u5b9e\u9645\u6210\u529f\uff0c\u4f46\u56de\u6267\u5728\u9014\u4e2d\u4e22\u5931"
+                },
+                {
+                    "round": 3,
+                    "kind": "receipt_lost",
+                    "message": "\u56de\u6267\u4e22\u5931\uff0c\u63a7\u5236\u7aef\u65e0\u6cd5\u51ed\u56de\u6267\u8ba4\u5b9a\u7ed3\u679c\uff1b\u8ba2\u5355\u4fdd\u6301 dispatched\uff08\u7ed3\u679c\u672a\u660e\uff09\uff0c\u53ef\u5728\u672c\u8f6e\u6838\u67e5\u914d\u989d\u5185\u8c03\u7528 POST /api/orders/{id}/verify \u4e3b\u52a8\u6838\u67e5"
+                },
+                {
+                    "round": 3,
+                    "kind": "verify",
+                    "message": "\u7b2c 1 \u6b21\u4e3b\u52a8\u6838\u67e5\uff08\u672c\u8f6e\u914d\u989d 1/1\uff09\uff1a\u6a21\u62df\u8282\u70b9\u786e\u8ba4\u76ee\u6807\u989d\u5ea6\u5df2\u751f\u6548"
+                },
+                {
+                    "round": 3,
+                    "kind": "confirmed_success",
+                    "message": "\u7ecf\u4e3b\u52a8\u6838\u67e5\u8ba4\u5b9a\u8c03\u6574\u751f\u6548\uff1aweb \u989d\u5ea6 768 -> 1024 MiB"
+                },
+                {
+                    "round": 3,
+                    "kind": "reservation_settled",
+                    "message": "\u6269\u5bb9\u9884\u7559 256 MiB \u6838\u9500\uff08\u9884\u7559\u5dee\u989d\u8f6c\u4e3a\u5df2\u751f\u6548\u989d\u5ea6\uff0c\u53ef\u5206\u914d\u5185\u5b58\u603b\u989d\u4e0d\u53d8\uff09"
+                }
+            ]
+        }
+    ]
+}
+
+手工动线演示完成。Swagger 控制台：http://127.0.0.1:8000/docs
